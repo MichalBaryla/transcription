@@ -1,0 +1,16 @@
+# Lightweight relay - bridges pc_client.py, transcription_service.py and
+# any number of index.html browser tabs. No GPU needed.
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.relay.txt .
+RUN pip install --no-cache-dir -r requirements.relay.txt
+
+COPY backend_relay.py index.html ./
+
+ENV TRANSCRIBE_WS_URL=ws://transcriber:8000/ws/transcribe
+
+EXPOSE 8001
+
+CMD ["uvicorn", "backend_relay:app", "--host", "0.0.0.0", "--port", "8001"]

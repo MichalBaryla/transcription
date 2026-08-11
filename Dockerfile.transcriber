@@ -1,0 +1,30 @@
+# GPU transcription service (Qwen3-ASR-1.7B via vLLM).
+#
+# Needs an NVIDIA GPU + the NVIDIA Container Toolkit on the host (docker
+# compose's "deploy.resources.reservations.devices" GPU reservation in
+# docker-compose.yml is what actually attaches it at run time).
+#
+# NOTE: qwen-asr[vllm] and vLLM are picky about matching CUDA/torch
+# versions - pin the base image tag here to whatever your GPU driver
+# and vLLM release actually require; 12.4.1 is a reasonable modern
+# default but isn't guaranteed to match what you have installed.
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.transcriber.txt .
+RUN pip3 install --no-cache-dir -r requirements.transcriber.txt
+
+COPY transcription_service.py .
+
+# Model weights land here on first run - mount a volume over this path
+# (see docker-compose.yml) so you don't re-download ~GBs on every restart.
+ENV HF_HOME=/root/.cache/huggingface
+
+EXPOSE 8000
+
+CMD ["uvicorn", "transcription_service:app", "--host", "0.0.0.0", "--port", "8000"]

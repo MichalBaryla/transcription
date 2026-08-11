@@ -1,0 +1,57 @@
+# Brings up the two containerizable pieces of the pipeline:
+#   transcriber - the GPU Qwen3-ASR service (transcription_service.py)
+#   relay       - bridges capture <-> transcriber <-> browser monitors
+#                 (backend_relay.py), and serves index.html at /
+#
+# pc_client.py is deliberately NOT part of this file - it captures WASAPI
+# system audio and a global hotkey, both of which need to run natively on
+# a Windows PC, not in a Linux container. Run it separately and point it
+# at wherever this compose stack is reachable, e.g.:
+#
+#   python pc_client.py --ws-url ws://<docker-host>:8001/ws/capture
+#
+# Then open http://<docker-host>:8001/ in a browser to watch the live
+# transcript.
+#
+# Requires the NVIDIA Container Toolkit on the host for the transcriber's
+# GPU reservation below.
+
+services:
+  transcriber:
+    build:
+      context: .
+      dockerfile: Dockerfile.transcriber
+    ports:
+      - "8000:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 180s  # first boot downloads model weights - can take a while
+    restart: unless-stopped
+
+  relay:
+    build:
+      context: .
+      dockerfile: Dockerfile.relay
+    ports:
+      - "8001:8001"
+    environment:
+      - TRANSCRIBE_WS_URL=ws://transcriber:8000/ws/transcribe
+    depends_on:
+      transcriber:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  hf-cache:
